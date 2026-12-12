@@ -12,6 +12,9 @@ public struct TreadmillStatus: Sendable {
     public let controllerButton: Int
     public let timestamp: Date
     public let steps: Int?
+    public let hasElapsedTime: Bool
+    public let hasDistance: Bool
+    public let hasCalories: Bool
     public let avgSpeed: Int?
 
     public var speedKmh: Double { Double(speed) / 10.0 }
@@ -43,7 +46,10 @@ public struct TreadmillStatus: Sendable {
         controllerButton: Int,
         timestamp: Date = .now,
         steps: Int? = nil,
-        avgSpeed: Int? = nil
+        avgSpeed: Int? = nil,
+        hasElapsedTime: Bool = true,
+        hasDistance: Bool = true,
+        hasCalories: Bool = true
     ) {
         self.raw = raw
         self.beltState = beltState
@@ -57,5 +63,8 @@ public struct TreadmillStatus: Sendable {
         self.timestamp = timestamp
         self.steps = steps
         self.avgSpeed = avgSpeed
+        self.hasElapsedTime = hasElapsedTime
+        self.hasDistance = hasDistance
+        self.hasCalories = hasCalories
     }
 }

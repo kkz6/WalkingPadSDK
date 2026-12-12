@@ -6,7 +6,7 @@ import os
 final class FTMSStartSpeed: Sendable {
     private struct State {
         var pending: UInt16?
-        var scheduled: DispatchWorkItem?
+        var scheduled: Task<Void, Never>?
     }
 
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
@@ -19,14 +19,15 @@ final class FTMSStartSpeed: Sendable {
         }
     }
 
-    func scheduleIfPending(requestControl: () -> Void, write: @escaping @Sendable (UInt16) -> Void) {
+    func scheduleIfPending(write: @escaping @MainActor @Sendable (UInt16) async -> Void) {
         state.withLockUnchecked {
             guard let speed = $0.pending else { return }
             $0.pending = nil
-            requestControl()
-            let item = DispatchWorkItem { write(speed) }
-            $0.scheduled = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: item)
+            $0.scheduled = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+                await write(speed)
+            }
         }
     }
 }

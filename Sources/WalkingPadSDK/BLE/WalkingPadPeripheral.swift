@@ -7,11 +7,16 @@ private let logger = SDKLogger.make(category: "Peripheral")
 public enum DeviceProtocol: Sendable {
     case legacy    // F7 protocol via FE00/FFF0/FFC0
     case ftms      // Bluetooth FTMS via 1826
+
+    func usesVendorStepNotifications(on uuid: CBUUID) -> Bool {
+        self == .ftms && (uuid == FTMSConstants.vendorNotify1UUID || uuid == FTMSConstants.vendorNotify2UUID)
+    }
 }
 
 public protocol WalkingPadPeripheralDelegate: AnyObject {
     func peripheralDidBecomeReady(protocol: DeviceProtocol)
     func peripheralDidReceiveData(_ data: [UInt8])
+    func peripheralDidReceiveControlResponse(_ data: [UInt8])
     func peripheralDidReceiveFTMSStatus(_ data: [UInt8])
     func peripheralDidReceiveVendorData(_ data: [UInt8])
     func peripheralDidFailWithError(_ error: Error)
@@ -311,6 +316,13 @@ extension WalkingPadPeripheral: CBPeripheralDelegate {
     /// Final step: declare peripheral ready and inform delegate
     private func declareReady() {
         guard !isReady, let proto = detectedProtocol else { return }
+        guard notifyCharacteristic?.isNotifying == true,
+              proto != .ftms || ftmsControlPoint?.isNotifying == true else {
+            delegate?.peripheralDidFailWithError(NSError(domain: "WalkingPadSDK", code: -2, userInfo: [
+                NSLocalizedDescriptionKey: "Required treadmill notifications could not be enabled"
+            ]))
+            return
+        }
         isReady = true
         logger.info("Peripheral READY — protocol: \(String(describing: proto))")
         delegate?.peripheralDidBecomeReady(protocol: proto)
@@ -356,16 +368,15 @@ extension WalkingPadPeripheral: CBPeripheralDelegate {
         } else if characteristic.uuid == FTMSConstants.machineStatusUUID {
             delegate?.peripheralDidReceiveFTMSStatus(bytes)
         } else if characteristic.uuid == FTMSConstants.controlPointUUID {
-            logger.info("FTMS Control Point response: \(hex)")
+            delegate?.peripheralDidReceiveControlResponse(bytes)
         } else if characteristic.uuid == FTMSConstants.machineFeatureUUID {
             logger.info("FTMS Feature (2ACC): \(hex)")
         } else if characteristic.uuid == FTMSConstants.supportedSpeedRangeUUID {
             logger.info("FTMS Supported Speed Range (2AD4): \(hex)")
-        } else if characteristic.uuid == FTMSConstants.vendorNotify1UUID
-                    || characteristic.uuid == FTMSConstants.vendorNotify2UUID {
+        } else if detectedProtocol?.usesVendorStepNotifications(on: characteristic.uuid) == true {
             logger.debug("Vendor step data from \(characteristic.uuid.uuidString): \(hex)")
             delegate?.peripheralDidReceiveVendorData(bytes)
-        } else if detectedProtocol != .ftms {
+        } else if detectedProtocol == .legacy, characteristic == notifyCharacteristic {
             // Data from legacy F7 or other unknown service — only forward for legacy protocol
             logger.info("Other data from \(characteristic.uuid.uuidString) on service \(svcUUID)")
             delegate?.peripheralDidReceiveData(bytes)
@@ -409,4 +420,8 @@ extension WalkingPadPeripheral: CBPeripheralDelegate {
             declareReady()
         }
     }
+}
+
+public extension WalkingPadPeripheralDelegate {
+    func peripheralDidReceiveControlResponse(_ data: [UInt8]) {}
 }

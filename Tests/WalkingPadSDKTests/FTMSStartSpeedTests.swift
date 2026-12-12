@@ -10,14 +10,12 @@ struct FTMSStartSpeedTests {
         let record: @Sendable (UInt16) -> Void = { value in
             writes.withLock { $0.append(value) }
         }
-        var requests = 0
         startSpeed.replace(with: 200)
-        startSpeed.scheduleIfPending { requests += 1 } write: { record($0) }
+        startSpeed.scheduleIfPending { record($0) }
         startSpeed.replace(with: 300)
-        startSpeed.scheduleIfPending { requests += 1 } write: { record($0) }
-        startSpeed.scheduleIfPending { requests += 1 } write: { record($0) }
+        startSpeed.scheduleIfPending { record($0) }
+        startSpeed.scheduleIfPending { record($0) }
         try await Task.sleep(for: .milliseconds(600))
-        #expect(requests == 2)
         #expect(writes.withLock { $0 } == [300])
     }
 }

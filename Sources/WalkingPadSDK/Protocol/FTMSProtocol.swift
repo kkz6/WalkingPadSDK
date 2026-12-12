@@ -72,6 +72,8 @@ public enum FTMSParser {
 
         let flags = UInt16(data[0]) | (UInt16(data[1]) << 8)
 
+        guard flags & 1 == 0 else { return nil } // Intermediate Data Record fragment.
+
         // FTMS spec: bits 14-15 are reserved and must be 0
         if flags & 0xC000 != 0 {
             logger.debug("FTMS: Rejecting data with reserved flag bits set (flags=0x\(String(flags, radix: 16)))")
@@ -175,7 +177,10 @@ public enum FTMSParser {
             calories: calories,
             appSpeed: speed,
             controllerButton: 0,
-            avgSpeed: avgSpeed
+            avgSpeed: avgSpeed,
+            hasElapsedTime: flags & 0x0400 != 0,
+            hasDistance: flags & 0x0004 != 0,
+            hasCalories: flags & 0x0080 != 0
         )
     }
 
@@ -208,7 +213,9 @@ public enum FTMSParser {
                 return .targetSpeedChanged(Int(newSpeed))
             }
             return nil
-        case 0x08:
+        case 0x03: // Fitness Machine Stopped by Safety Key
+            return .stoppedByUser
+        case 0xFF:
             logger.info("FTMS: Control permission lost")
             return .controlPermissionLost
         default:

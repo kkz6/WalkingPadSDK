@@ -83,6 +83,27 @@ struct FTMSTests {
         #expect(FTMSParser.parseTreadmillData(data) == nil)
     }
 
+    @Test func sharedLegacyCharacteristicsOnlyCarryStepNotificationsInFTMSMode() {
+        for set in WalkingPadConstants.knownCharSets.dropFirst() {
+            #expect(!DeviceProtocol.legacy.usesVendorStepNotifications(on: set.notify))
+            #expect(DeviceProtocol.ftms.usesVendorStepNotifications(on: set.notify))
+        }
+    }
+
+    @Test func splitRecordPreservesMetricsAndMotion() {
+        var record = FTMSTreadmillRecord()
+        #expect(record.receive([0x05, 0x00, 150, 0, 0]) == nil)
+        let status = record.receive([0x00, 0x04, 44, 1, 60, 0])
+        #expect(status?.speedKmh == 3)
+        #expect(status?.beltState == .running)
+        #expect(status?.time == 60)
+        #expect(status?.distanceKm == 0.15)
+        #expect(status?.hasElapsedTime == true)
+        #expect(status?.hasDistance == true)
+        #expect(status?.hasCalories == false)
+        #expect(record.receive([0, 0, 44, 1])?.hasDistance == false)
+    }
+
     // MARK: - Vendor Step Count Parsing
 
     @Test("Parse vendor step count data")
@@ -154,7 +175,7 @@ struct FTMSTests {
 
     @Test("Parse control permission lost event")
     func parseControlLost() {
-        let event = FTMSParser.parseMachineStatus([0x08])
+        let event = FTMSParser.parseMachineStatus([0xFF])
         #expect(event == .controlPermissionLost)
     }
 
@@ -165,7 +186,7 @@ struct FTMSTests {
 
     @Test("Unknown status opcode returns nil")
     func parseUnknownStatus() {
-        #expect(FTMSParser.parseMachineStatus([0xFF]) == nil)
+        #expect(FTMSParser.parseMachineStatus([0x08, 0, 0]) == nil)
     }
 
     // MARK: - Command Builders
