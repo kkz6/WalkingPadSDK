@@ -163,7 +163,7 @@ public enum FTMSParser {
 
         let beltState: BeltState = speed > 0 ? .running : .idle
 
-        logger.debug("FTMS parsed: speed=\(speed) avg=\(avgSpeed ?? 0) dist=\(distance)m time=\(elapsedTime)s cal=\(calories)")
+        logger.debug("FTMS parsed: speed=\(speed) avg=\(avgSpeed ?? 0) dist=\(distance * 10)m time=\(elapsedTime)s cal=\(calories)")
 
         return TreadmillStatus(
             raw: data,

@@ -24,7 +24,7 @@ struct FTMSTests {
         #expect(status != nil)
         #expect(status?.speed == 30) // 300 hundredths / 10 = 30 tenths
         #expect(status?.beltState == .running)
-        #expect(status?.distance == 150)
+        #expect(status?.distanceKm == 0.15)
         #expect(status?.calories == 12)
         #expect(status?.time == 120)
         #expect(status?.mode == .manual)

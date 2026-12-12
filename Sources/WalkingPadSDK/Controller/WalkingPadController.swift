@@ -30,7 +30,7 @@ public final class WalkingPadController: @unchecked Sendable {
     private var lastCommandTime: Date?
     private var ftmsControlRequested = false
     private var targetSpeedHundredths: UInt16 = 0
-    private var pendingStartSpeed: UInt16?
+    private let startSpeed = FTMSStartSpeed()
     private var lastCalorieTimestamp: Date?
 
     public init() {
@@ -65,7 +65,7 @@ public final class WalkingPadController: @unchecked Sendable {
         logger.info("Controller: connecting to \(device.name)")
         deviceName = device.name
         ftmsControlRequested = false
-        pendingStartSpeed = nil
+        startSpeed.replace()
         calculatedCalories = 0
         lastCalorieTimestamp = nil
         connection.connect(to: device)
@@ -80,7 +80,7 @@ public final class WalkingPadController: @unchecked Sendable {
         currentStatus = nil
         activeProtocol = nil
         ftmsControlRequested = false
-        pendingStartSpeed = nil
+        startSpeed.replace()
         vendorSteps = 0
         lastCalorieTimestamp = nil
     }
@@ -94,12 +94,13 @@ public final class WalkingPadController: @unchecked Sendable {
     // MARK: - Controls
 
     public func startBelt() async {
+        guard !Task.isCancelled else { return }
         logger.info("Controller: startBelt")
 
         switch activeProtocol {
         case .ftms:
             ftmsControlRequested = false
-            pendingStartSpeed = targetSpeedHundredths > 0 ? targetSpeedHundredths : 100 // default 1.0 km/h
+            startSpeed.replace(with: targetSpeedHundredths > 0 ? targetSpeedHundredths : 100) // default 1.0 km/h
             await sendFTMSControlAndStart()
         default:
             await sendCommand(WalkingPadCommand.startBelt())
@@ -107,8 +108,9 @@ public final class WalkingPadController: @unchecked Sendable {
     }
 
     public func stopBelt() async {
+        guard !Task.isCancelled else { return }
         logger.info("Controller: stopBelt")
-        pendingStartSpeed = nil
+        startSpeed.replace()
 
         switch activeProtocol {
         case .ftms:
@@ -119,8 +121,9 @@ public final class WalkingPadController: @unchecked Sendable {
     }
 
     public func pauseBelt() async {
+        guard !Task.isCancelled else { return }
         logger.info("Controller: pauseBelt")
-        pendingStartSpeed = nil
+        startSpeed.replace()
 
         switch activeProtocol {
         case .ftms:
@@ -132,8 +135,10 @@ public final class WalkingPadController: @unchecked Sendable {
 
     /// Speed in tenths of km/h (e.g. 30 = 3.0 km/h)
     public func setSpeed(_ kmhTenths: Int) async {
+        guard !Task.isCancelled else { return }
         let clamped = max(0, min(60, kmhTenths))
         logger.info("Controller: setSpeed \(clamped) tenths")
+        startSpeed.replace()
         targetSpeedHundredths = UInt16(clamped * 10)
         switch activeProtocol {
         case .ftms:
@@ -291,6 +296,7 @@ public final class WalkingPadController: @unchecked Sendable {
     // MARK: - Private: Command Dispatch
 
     private func sendFTMSControlAndStart() async {
+        guard !Task.isCancelled else { return }
         guard !ftmsControlRequested else {
             logger.debug("Controller: FTMS control already requested, skipping")
             return
@@ -305,6 +311,7 @@ public final class WalkingPadController: @unchecked Sendable {
         if activeProtocol == .legacy {
             await enforceCommandSpacing()
         }
+        guard !Task.isCancelled else { return }
         let hex = cmd.map { String(format: "%02X", $0) }.joined(separator: " ")
         logger.debug("Sending command: \(hex)")
         connection.write(cmd)
@@ -345,6 +352,7 @@ extension WalkingPadController: WalkingPadScannerDelegate {
 extension WalkingPadController: WalkingPadConnectionDelegate {
     public func connectionStateChanged(_ state: ConnectionState) {
         logger.info("Controller: connection state -> \(String(describing: state))")
+        if state == .disconnected { startSpeed.replace() }
         connectionState = state
         onConnectionStateChange?(state)
     }
@@ -366,13 +374,11 @@ extension WalkingPadController: WalkingPadConnectionDelegate {
                 logger.debug("Controller: FTMS — speed=\(status.speed), belt=\(String(describing: status.beltState))")
 
                 // Smart start: send pending speed once belt starts moving
-                if status.beltState == .running, let pending = pendingStartSpeed {
-                    pendingStartSpeed = nil
-                    logger.info("Controller: Belt running, sending pending speed \(pending)")
-                    connection.write(FTMSCommand.requestControl())
-                    Task {
-                        try? await Task.sleep(for: .seconds(0.3))
-                        self.connection.write(FTMSCommand.setTargetSpeed(pending))
+                if status.beltState == .running {
+                    startSpeed.scheduleIfPending {
+                        connection.write(FTMSCommand.requestControl())
+                    } write: { [weak self] speed in
+                        self?.connection.write(FTMSCommand.setTargetSpeed(speed))
                     }
                 }
 
@@ -422,7 +428,7 @@ extension WalkingPadController: WalkingPadConnectionDelegate {
             switch event {
             case .stoppedByUser, .pausedByUser, .controlPermissionLost:
                 ftmsControlRequested = false
-                pendingStartSpeed = nil
+                startSpeed.replace()
             default:
                 break
             }
